@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: munchly-payment-service
+  namespace: munchly
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: munchly-payment-service
+  template:
+    metadata:
+      labels:
+        app: munchly-payment-service
+    spec:
+      containers:
+        - name: payment-service
+          image: munchly/payment:latest
+          ports:
+            - containerPort: 8084
+          env:
+            - name: DB_URL
+              valueFrom:
+                secretKeyRef:
+                  name: munchly-secrets
+                  key: PAYMENT_DB_URL
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: munchly-secrets
+                  key: PAYMENT_DB_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: munchly-secrets
+                  key: PAYMENT_DB_PASSWORD
+            - name: PAYMENT_MAX_AMOUNT
+              valueFrom:
+                configMapKeyRef:
+                  name: munchly-config
+                  key: PAYMENT_MAX_AMOUNT
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8084
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8084
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"

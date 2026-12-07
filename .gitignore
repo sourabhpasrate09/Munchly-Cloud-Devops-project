@@ -1,0 +1,100 @@
+target/
+node_modules/
+dist/
+.idea/
+*.iml
+.vscode/
+*.env
+*.log
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+tfplan.binary
+crash.log
+
+# Terraform variable files containing secrets
+*.tfvars
+*.tfvars.json
+
+
+# ==========================================
+# Terraform generated files and local data
+# ==========================================
+
+# Downloaded providers and local Terraform working directories
+**/.terraform/
+
+# Terraform state and backups
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+
+# Terraform plan files (binary and named plans)
+*.tfplan
+tfplan
+tfplan.binary
+*.plan
+
+# Terraform crash logs
+crash.log
+crash.*.log
+
+# ==========================================
+# Secrets and local environment configuration
+# ==========================================
+
+.env
+.env.*
+!.env.example
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ==========================================
+# Application generated files
+# ==========================================
+
+# Node
+node_modules/
+frontend/node_modules/
+backend/**/node_modules/
+
+# Vite / frontend build output
+dist/
+build/
+
+# Java / Maven
+target/
+**/target/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Logs
+*.log
+
+# ==========================================
+# Local IDE and operating system files
+# ==========================================
+
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+
+# Sensitive Kubernetes configuration
+kubernetes/02-secrets.yaml
+
+# Terraform state backup containing sensitive data
+terraform/environments/prod/prod-state-backup.json

@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: munchly-payment-service
+  namespace: munchly
+spec:
+  selector:
+    app: munchly-payment-service
+  ports:
+    - protocol: TCP
+      port: 8084
+      targetPort: 8084
+  type: ClusterIP

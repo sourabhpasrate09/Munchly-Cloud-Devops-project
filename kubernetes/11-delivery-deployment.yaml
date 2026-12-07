@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: munchly-delivery-service
+  namespace: munchly
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: munchly-delivery-service
+  template:
+    metadata:
+      labels:
+        app: munchly-delivery-service
+    spec:
+      containers:
+        - name: delivery-service
+          image: munchly/delivery:latest
+          ports:
+            - containerPort: 8085
+          env:
+            - name: MONGO_URI
+              valueFrom:
+                secretKeyRef:
+                  name: munchly-secrets
+                  key: DELIVERY_MONGO_URI
+            - name: STEP_SECONDS
+              valueFrom:
+                configMapKeyRef:
+                  name: munchly-config
+                  key: STEP_SECONDS
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8085
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8085
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              memory: "128Mi" 
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"

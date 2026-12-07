@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: munchly-config
+  namespace: munchly
+data:
+  USER_SERVICE_URL: "http://munchly-user-service:8081"
+  RESTAURANT_SERVICE_URL: "http://munchly-restaurant-service:8082"
+  ORDER_SERVICE_URL: "http://munchly-order-service:8083"
+  PAYMENT_SERVICE_URL: "http://munchly-payment-service:8084"
+  DELIVERY_SERVICE_URL: "http://munchly-delivery-service:8085"
+  PAYMENT_MAX_AMOUNT: "5000"
+  STEP_SECONDS: "20"

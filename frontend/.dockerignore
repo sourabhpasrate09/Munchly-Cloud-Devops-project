@@ -1,0 +1,18 @@
+# dependencies
+node_modules
+npm-debug.log
+yarn-error.log
+pnpm-debug.log
+*.log
+
+# local output
+build
+dist
+
+# environment files
+.env
+.env.*
+!.env.example
+
+# git
+.git

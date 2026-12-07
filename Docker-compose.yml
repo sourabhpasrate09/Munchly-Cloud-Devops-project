@@ -1,0 +1,186 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: munchly-postgres
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5433:5432"
+    volumes:
+      - munchly-postgres-data:/var/lib/postgresql/data
+    networks:
+      - munchly-network
+
+  user-service:
+    image: munchly-user-service:local 
+    build:
+      context: ./backend/user-service
+      dockerfile: Dockerfile
+    container_name: munchly-user-service
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      postgres:
+        condition: service_healthy  
+    environment:
+      DB_URL: ${USER_DB_URL}
+      DB_USER: ${USER_DB_USER}
+      DB_PASSWORD: ${USER_DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+    ports:
+      - "8081:8081"
+    networks:
+      - munchly-network
+
+  restaurant-service:
+    image: munchly-restaurant-service:local 
+    build:
+      context: ./backend/restaurant-service
+      dockerfile: Dockerfile
+    container_name: munchly-restaurant-service
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    environment:
+      MONGO_URI: ${RESTAURANT_MONGO_URI}      
+    ports:
+      - "8082:8082"
+    networks:
+      - munchly-network    
+
+  order-service:
+    image: munchly-order-service:local 
+    build:
+      context: ./backend/order-service
+      dockerfile: Dockerfile
+    container_name: munchly-order-service
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      postgres:
+        condition: service_healthy  
+    environment:
+      DB_URL: ${ORDER_DB_URL}
+      DB_USER: ${ORDER_DB_USER}
+      DB_PASSWORD: ${ORDER_DB_PASSWORD}
+      RESTAURANT_SERVICE_URL: ${RESTAURANT_SERVICE_URL}
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL}
+      DELIVERY_SERVICE_URL: ${DELIVERY_SERVICE_URL}
+    ports:
+      - "8083:8083"
+    networks:
+      - munchly-network  
+
+  payment-service:
+    image: munchly-payment-service:local 
+    build:
+      context: ./backend/payment-service
+      dockerfile: Dockerfile
+    container_name: munchly-payment-service
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8084/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      postgres:
+        condition: service_healthy  
+    environment:
+      DB_URL: ${PAYMENT_DB_URL}
+      DB_USER: ${PAYMENT_DB_USER}
+      DB_PASSWORD: ${PAYMENT_DB_PASSWORD}
+      PAYMENT_MAX_AMOUNT: ${PAYMENT_MAX_AMOUNT}
+    ports:
+      - "8084:8084"
+    networks:
+      - munchly-network    
+
+  delivery-service:
+    image: munchly-delivery-service:local 
+    build:
+      context: ./backend/delivery-service
+      dockerfile: Dockerfile
+    container_name: munchly-delivery-service
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8085/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    environment:
+      MONGO_URI: ${DELIVERY_MONGO_URI}
+      STEP_SECONDS: ${STEP_SECONDS}
+    ports:
+      - "8085:8085"
+    networks:
+      - munchly-network  
+
+  api-gateway:
+    image: munchly-api-gateway:local 
+    build:
+      context: ./backend/api-gateway
+      dockerfile: Dockerfile
+    container_name: munchly-api-gateway
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      user-service:
+        condition: service_healthy
+      restaurant-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      delivery-service:
+        condition: service_healthy  
+    environment:
+      USER_SERVICE_URL: ${USER_SERVICE_URL}
+      RESTAURANT_SERVICE_URL: ${RESTAURANT_SERVICE_URL}
+      ORDER_SERVICE_URL: ${ORDER_SERVICE_URL}
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL}
+      DELIVERY_SERVICE_URL: ${DELIVERY_SERVICE_URL}
+      JWT_SECRET: ${JWT_SECRET}
+    ports:
+      - "8080:8080"
+    networks:
+      - munchly-network
+
+volumes:
+  munchly-postgres-data:
+    external: true      
+
+networks:
+  munchly-network:
+    external: true

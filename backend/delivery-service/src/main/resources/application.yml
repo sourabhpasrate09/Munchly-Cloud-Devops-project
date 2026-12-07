@@ -1,0 +1,23 @@
+server:
+  port: 8085
+  error:
+    include-message: always
+spring:
+  application:
+    name: delivery-service
+  data:
+    mongodb:
+      uri: ${MONGO_URI:mongodb://localhost:27017/deliverydb}
+delivery:
+  # Tracking is simulated from elapsed time: one stage every STEP_SECONDS
+  # (confirmed -> preparing -> out for delivery -> delivered)
+  step-seconds: ${STEP_SECONDS:20}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

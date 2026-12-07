@@ -1,0 +1,27 @@
+server:
+  port: 8084
+  error:
+    include-message: always
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/paymentdb}
+    username: ${DB_USER:munchly}
+    password: ${DB_PASSWORD:munchly123}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+payment:
+  # Mock gateway: payments above this amount are declined (handy for testing the failure flow)
+  max-amount: ${PAYMENT_MAX_AMOUNT:5000}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

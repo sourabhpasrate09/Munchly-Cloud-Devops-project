@@ -1,0 +1,218 @@
+
+pipeline {
+    agent any
+
+    // ── Build Parameters ──────────────────────────────────────────────
+    parameters {
+
+        choice(
+            name: 'ENVIRONMENT',
+            choices: ['prod'],
+            description: 'Target Terraform environment'
+        )
+
+        choice(
+            name: 'ACTION',
+            choices: ['apply', 'destroy'],
+            description: 'apply = create/update infrastructure | destroy = tear down infrastructure'
+        )
+    }
+
+    environment {
+        AWS_REGION       = 'ap-south-1'
+        TF_IN_AUTOMATION = 'true'
+        TF_INPUT         = 'false'
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    stages {
+
+        // ── Stage 1: Pull ────────────────────────────────────────────
+        stage('Pull') {
+            steps {
+                echo "===== Stage 1: Pull — env=${params.ENVIRONMENT}, action=${params.ACTION} ====="
+
+                checkout scm
+
+                sh """
+                    echo "===== Repository Pulled Successfully ====="
+                    echo "Terraform directory: terraform/environments/${params.ENVIRONMENT}"
+                    ls -la terraform/environments/${params.ENVIRONMENT}/
+                """
+            }
+        }
+
+        // ── Stage 2: Init ────────────────────────────────────────────
+        stage('Init') {
+            steps {
+                echo "===== Stage 2: Terraform Init ====="
+
+                withAWS(
+                    credentials: 'munchly-aws-prod',
+                    region: "${AWS_REGION}"
+                ) {
+                    dir("terraform/environments/${params.ENVIRONMENT}") {
+                        sh '''
+                            terraform init \
+                                -input=false \
+                                -backend-config=backend.hcl
+                        '''
+                    }
+                }
+            }
+        }
+
+        // ── Stage 3: Validate ────────────────────────────────────────
+        stage('Validate') {
+            steps {
+                echo "===== Stage 3: Terraform Validate ====="
+
+                dir("terraform/environments/${params.ENVIRONMENT}") {
+                    sh '''
+                        terraform validate
+                    '''
+                }
+            }
+        }
+
+        // ── Stage 4: Plan ────────────────────────────────────────────
+        stage('Plan') {
+            steps {
+                echo "===== Stage 4: Terraform Plan ====="
+
+                withAWS(
+                    credentials: 'munchly-aws-prod',
+                    region: "${AWS_REGION}"
+                ) {
+                    dir("terraform/environments/${params.ENVIRONMENT}") {
+
+                        script {
+                            if (params.ACTION == 'destroy') {
+                                sh '''
+                                    terraform plan \
+                                        -destroy \
+                                        -input=false \
+                                        -var-file=terraform.tfvars \
+                                        -out=tfplan.binary
+                                '''
+                            } else {
+                                sh '''
+                                    terraform plan \
+                                        -input=false \
+                                        -var-file=terraform.tfvars \
+                                        -out=tfplan.binary
+                                '''
+                            }
+                        }
+
+                        // Convert binary plan into readable text
+                        sh '''
+                            terraform show -no-color tfplan.binary > tfplan.txt
+
+                            echo "===== TERRAFORM PLAN ====="
+                            cat tfplan.txt
+                        '''
+                    }
+                }
+            }
+
+            post {
+                always {
+                    archiveArtifacts(
+                        artifacts: 'terraform/environments/prod/tfplan.txt',
+                        allowEmptyArchive: true
+                    )
+                }
+            }
+        }
+
+        // ── Stage 5: Approval ────────────────────────────────────────
+        stage('Approval') {
+            steps {
+                echo "===== Stage 5: Waiting for Manual Approval ====="
+
+                timeout(time: 30, unit: 'MINUTES') {
+                    input(
+                        message: "Review the Terraform plan. Confirm ${params.ACTION} for Munchly ${params.ENVIRONMENT}?",
+                        ok: "Approve ${params.ACTION} for Production"
+                    )
+                }
+            }
+        }
+
+        // ── Stage 6: Execute ────────────────────────────────────────
+        stage('Execute') {
+            steps {
+                echo "===== Stage 6: Terraform ${params.ACTION} ====="
+
+                withAWS(
+                    credentials: 'munchly-aws-prod',
+                    region: "${AWS_REGION}"
+                ) {
+                    dir("terraform/environments/${params.ENVIRONMENT}") {
+                        sh '''
+                            terraform apply \
+                                -input=false \
+                                -auto-approve \
+                                tfplan.binary
+                        '''
+                    }
+                }
+            }
+        }
+
+        // ── Stage 7: Output ─────────────────────────────────────────
+        stage('Output') {
+            when {
+                expression {
+                    params.ACTION == 'apply'
+                }
+            }
+
+            steps {
+                echo "===== Stage 7: Terraform Outputs ====="
+
+                withAWS(
+                    credentials: 'munchly-aws-prod',
+                    region: "${AWS_REGION}"
+                ) {
+                    dir("terraform/environments/${params.ENVIRONMENT}") {
+                        sh '''
+                            terraform output
+                        '''
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Post Pipeline ────────────────────────────────────────────────
+    post {
+        success {
+            echo """
+            SUCCESS: ${params.ACTION} completed for Munchly ${params.ENVIRONMENT}.
+            """
+        }
+
+        failure {
+            echo """
+            FAILURE: Pipeline failed for ${params.ENVIRONMENT}.
+            Check the Jenkins Console Output.
+            """
+        }
+
+        aborted {
+            echo """
+            ABORTED: Production deployment was cancelled or approval timed out.
+            """
+        }
+
+        always {
+            cleanWs()
+        }
+    }
+}
