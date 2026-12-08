@@ -69,6 +69,5 @@ resource "aws_eks_pod_identity_association" "ebs_csi" {
 
   depends_on = [
     aws_eks_addon.this["eks-pod-identity-agent"],
-    aws_eks_addon.this["aws-ebs-csi-driver"]
   ]
 }
