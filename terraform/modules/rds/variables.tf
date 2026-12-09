@@ -114,12 +114,6 @@ variable "backup_retention_period" {
 
 }
 
-variable "skip_final_snapshot" {
-  description = "Whether to skip the final snapshot when deleting RDS"
-  type        = bool
-
-}
-
 variable "backup_window" {
   description = "Preferred daily backup window in UTC"
   type        = string

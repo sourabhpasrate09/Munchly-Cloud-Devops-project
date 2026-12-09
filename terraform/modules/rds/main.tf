@@ -71,9 +71,9 @@ resource "aws_db_instance" "main" {
   #Backup Configuration
   backup_retention_period = var.backup_retention_period
   backup_window           = var.backup_window
-  skip_final_snapshot     = var.skip_final_snapshot
 
-  final_snapshot_identifier = var.skip_final_snapshot ? null : "${var.db_identifier}-final-snapshot-20261205"
+# Do not create a final snapshot when Terraform destroys RDS
+  skip_final_snapshot = true
 
   #maintenance Configuration
 

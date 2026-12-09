@@ -70,10 +70,10 @@ rds_master_username = "MunchlyProdAdmin"
 
 # Production database availability and protection.
 rds_multi_az                = false
-rds_deletion_protection     = true
+rds_deletion_protection     = false
 rds_backup_retention_period = 1
 
-rds_skip_final_snapshot = false
+rds_skip_final_snapshot = true
 
 rds_backup_window      = "03:00-04:00"
 rds_maintenance_window = "sun:04:00-sun:05:00"

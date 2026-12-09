@@ -2,76 +2,59 @@
 pipeline {
     agent any
 
-    // ── Build Parameters ──────────────────────────────────────────────
     parameters {
-
         choice(
             name: 'ENVIRONMENT',
             choices: ['prod'],
-            description: 'Target Terraform environment'
+            description: 'Select environment'
         )
 
         choice(
             name: 'ACTION',
             choices: ['apply', 'destroy'],
-            description: 'apply = create/update infrastructure | destroy = tear down infrastructure'
+            description: 'Choose Terraform action'
         )
     }
 
     environment {
-        AWS_REGION       = 'ap-south-1'
-        TF_IN_AUTOMATION = 'true'
-        TF_INPUT         = 'false'
-    }
+        AWS_REGION = 'ap-south-1'
+        AWS_CREDENTIALS_ID = 'munchly-aws-prod'
 
-    options {
-        timestamps()
-        disableConcurrentBuilds()
+        RDS_DB_INSTANCE_ID = 'munchly-prod-postgres'
+        EKS_CLUSTER_NAME = 'munchly-prod-eks'
     }
 
     stages {
 
-        // ── Stage 1: Pull ────────────────────────────────────────────
+        // Stage 1: Pull
         stage('Pull') {
             steps {
-                echo "===== Stage 1: Pull — env=${params.ENVIRONMENT}, action=${params.ACTION} ====="
-
                 checkout scm
-
-                sh """
-                    echo "===== Repository Pulled Successfully ====="
-                    echo "Terraform directory: terraform/environments/${params.ENVIRONMENT}"
-                    ls -la terraform/environments/${params.ENVIRONMENT}/
-                """
             }
         }
 
-        // ── Stage 2: Init ────────────────────────────────────────────
+        // Stage 2: Terraform Init
         stage('Init') {
             steps {
-                echo "===== Stage 2: Terraform Init ====="
-
                 withAWS(
-                    credentials: 'munchly-aws-prod',
+                    credentials: "${AWS_CREDENTIALS_ID}",
                     region: "${AWS_REGION}"
                 ) {
-                    dir("terraform/environments/${params.ENVIRONMENT}") {
+                    dir('terraform/environments/prod') {
                         sh '''
                             terraform init \
-                                -input=false \
-                                -backend-config=backend.hcl
+                              -input=false \
+                              -backend-config=backend.hcl
                         '''
                     }
                 }
             }
         }
 
-        // ── Stage 3: Validate ────────────────────────────────────────
+        // Stage 3: Terraform Validate
         stage('Validate') {
             steps {
-                echo "===== Stage 3: Terraform Validate ====="
-
-                dir("terraform/environments/${params.ENVIRONMENT}") {
+                dir('terraform/environments/prod') {
                     sh '''
                         terraform validate
                     '''
@@ -79,93 +62,210 @@ pipeline {
             }
         }
 
-        // ── Stage 4: Plan ────────────────────────────────────────────
+        // Stage 4: Terraform Plan
         stage('Plan') {
             steps {
-                echo "===== Stage 4: Terraform Plan ====="
-
                 withAWS(
-                    credentials: 'munchly-aws-prod',
+                    credentials: "${AWS_CREDENTIALS_ID}",
                     region: "${AWS_REGION}"
                 ) {
-                    dir("terraform/environments/${params.ENVIRONMENT}") {
-
+                    dir('terraform/environments/prod') {
                         script {
                             if (params.ACTION == 'destroy') {
                                 sh '''
+                                    echo "Creating Terraform destroy plan..."
+                                    echo "Final RDS snapshot is disabled for this destroy."
+
                                     terraform plan \
-                                        -destroy \
-                                        -input=false \
-                                        -var-file=terraform.tfvars \
-                                        -out=tfplan.binary
+                                      -destroy \
+                                      -input=false \
+                                      -var-file=terraform.tfvars \
+                                      -var="rds_skip_final_snapshot=true" \
+                                      -out=tfplan.binary
                                 '''
                             } else {
                                 sh '''
+                                    echo "Creating Terraform apply plan..."
+
                                     terraform plan \
-                                        -input=false \
-                                        -var-file=terraform.tfvars \
-                                        -out=tfplan.binary
+                                      -input=false \
+                                      -var-file=terraform.tfvars \
+                                      -out=tfplan.binary
                                 '''
                             }
                         }
-
-                        // Convert binary plan into readable text
-                        sh '''
-                            terraform show -no-color tfplan.binary > tfplan.txt
-
-                            echo "===== TERRAFORM PLAN ====="
-                            cat tfplan.txt
-                        '''
                     }
-                }
-            }
-
-            post {
-                always {
-                    archiveArtifacts(
-                        artifacts: 'terraform/environments/prod/tfplan.txt',
-                        allowEmptyArchive: true
-                    )
                 }
             }
         }
 
-        // ── Stage 5: Approval ────────────────────────────────────────
+        // Stage 5: Manual Approval
         stage('Approval') {
             steps {
-                echo "===== Stage 5: Waiting for Manual Approval ====="
-
-                timeout(time: 30, unit: 'MINUTES') {
-                    input(
-                        message: "Review the Terraform plan. Confirm ${params.ACTION} for Munchly ${params.ENVIRONMENT}?",
-                        ok: "Approve ${params.ACTION} for Production"
-                    )
+                script {
+                    if (params.ACTION == 'destroy') {
+                        input(
+                            message: 'WARNING: This will destroy PROD infrastructure, including RDS. Continue?',
+                            ok: 'Approve Destroy'
+                        )
+                    } else {
+                        input(
+                            message: 'Approve Terraform apply for PROD?',
+                            ok: 'Approve Apply'
+                        )
+                    }
                 }
             }
         }
 
-        // ── Stage 6: Execute ────────────────────────────────────────
-        stage('Execute') {
-            steps {
-                echo "===== Stage 6: Terraform ${params.ACTION} ====="
+        // Stage 6: Automatically disable RDS deletion protection
+        stage('Prepare RDS Destroy') {
+            when {
+                expression {
+                    params.ACTION == 'destroy'
+                }
+            }
 
+            steps {
                 withAWS(
-                    credentials: 'munchly-aws-prod',
+                    credentials: "${AWS_CREDENTIALS_ID}",
                     region: "${AWS_REGION}"
                 ) {
-                    dir("terraform/environments/${params.ENVIRONMENT}") {
+                    sh '''
+                        set -e
+
+                        echo "Checking RDS deletion protection..."
+
+                        PROTECTION=$(aws rds describe-db-instances \
+                          --db-instance-identifier "$RDS_DB_INSTANCE_ID" \
+                          --region "$AWS_REGION" \
+                          --query "DBInstances[0].DeletionProtection" \
+                          --output text 2>&1) || {
+                            if echo "$PROTECTION" | grep -q "DBInstanceNotFound"; then
+                                echo "RDS instance already does not exist."
+                                exit 0
+                            fi
+
+                            echo "Failed to check RDS deletion protection."
+                            echo "$PROTECTION"
+                            exit 1
+                        }
+
+                        echo "Current deletion protection: $PROTECTION"
+
+                        if [ "$PROTECTION" = "True" ]; then
+                            echo "Disabling RDS deletion protection..."
+
+                            aws rds modify-db-instance \
+                              --db-instance-identifier "$RDS_DB_INSTANCE_ID" \
+                              --no-deletion-protection \
+                              --apply-immediately \
+                              --region "$AWS_REGION"
+
+                            echo "Waiting for RDS instance to become available..."
+
+                            aws rds wait db-instance-available \
+                              --db-instance-identifier "$RDS_DB_INSTANCE_ID" \
+                              --region "$AWS_REGION"
+
+                            PROTECTION=$(aws rds describe-db-instances \
+                              --db-instance-identifier "$RDS_DB_INSTANCE_ID" \
+                              --region "$AWS_REGION" \
+                              --query "DBInstances[0].DeletionProtection" \
+                              --output text)
+
+                            if [ "$PROTECTION" != "False" ]; then
+                                echo "Deletion protection is still enabled."
+                                exit 1
+                            fi
+
+                            echo "RDS deletion protection disabled successfully."
+                        else
+                            echo "RDS deletion protection is already disabled."
+                        fi
+                    '''
+                }
+            }
+        }
+
+        // Stage 7: Execute Terraform
+        stage('Execute') {
+            steps {
+                withAWS(
+                    credentials: "${AWS_CREDENTIALS_ID}",
+                    region: "${AWS_REGION}"
+                ) {
+                    dir('terraform/environments/prod') {
                         sh '''
+                            echo "Executing approved Terraform plan..."
+
                             terraform apply \
-                                -input=false \
-                                -auto-approve \
-                                tfplan.binary
+                              -input=false \
+                              -auto-approve \
+                              tfplan.binary
                         '''
                     }
                 }
             }
         }
 
-        // ── Stage 7: Output ─────────────────────────────────────────
+        // Stage 8: Restart EBS CSI Controller after Apply
+        stage('Restart EBS CSI Controller') {
+            when {
+                expression {
+                    params.ACTION == 'apply'
+                }
+            }
+
+            steps {
+                withAWS(
+                    credentials: "${AWS_CREDENTIALS_ID}",
+                    region: "${AWS_REGION}"
+                ) {
+                    sh '''
+                        set -e
+
+                        echo "Updating EKS kubeconfig..."
+
+                        aws eks update-kubeconfig \
+                          --name "$EKS_CLUSTER_NAME" \
+                          --region "$AWS_REGION"
+
+                        echo "Checking EBS CSI addon status..."
+
+                        ADDON_STATUS=$(aws eks describe-addon \
+                          --cluster-name "$EKS_CLUSTER_NAME" \
+                          --addon-name aws-ebs-csi-driver \
+                          --region "$AWS_REGION" \
+                          --query "addon.status" \
+                          --output text)
+
+                        echo "EBS CSI addon status: $ADDON_STATUS"
+
+                        if [ "$ADDON_STATUS" != "ACTIVE" ]; then
+                            echo "EBS CSI addon is not ACTIVE."
+                            echo "Skipping controller restart and failing stage."
+                            exit 1
+                        fi
+
+                        echo "Restarting EBS CSI controller..."
+
+                        kubectl rollout restart deployment/ebs-csi-controller \
+                          -n kube-system
+
+                        echo "Waiting for EBS CSI controller rollout..."
+
+                        kubectl rollout status deployment/ebs-csi-controller \
+                          -n kube-system \
+                          --timeout=180s
+
+                        echo "EBS CSI controller restarted successfully."
+                    '''
+                }
+            }
+        }
+
+        // Stage 9: Terraform Output
         stage('Output') {
             when {
                 expression {
@@ -174,14 +274,14 @@ pipeline {
             }
 
             steps {
-                echo "===== Stage 7: Terraform Outputs ====="
-
                 withAWS(
-                    credentials: 'munchly-aws-prod',
+                    credentials: "${AWS_CREDENTIALS_ID}",
                     region: "${AWS_REGION}"
                 ) {
-                    dir("terraform/environments/${params.ENVIRONMENT}") {
+                    dir('terraform/environments/prod') {
                         sh '''
+                            echo "Terraform outputs:"
+
                             terraform output
                         '''
                     }
@@ -190,29 +290,18 @@ pipeline {
         }
     }
 
-    // ── Post Pipeline ────────────────────────────────────────────────
     post {
+        always {
+            echo 'Cleaning workspace...'
+            cleanWs()
+        }
+
         success {
-            echo """
-            SUCCESS: ${params.ACTION} completed for Munchly ${params.ENVIRONMENT}.
-            """
+            echo 'Munchly Infrastructure Pipeline completed successfully.'
         }
 
         failure {
-            echo """
-            FAILURE: Pipeline failed for ${params.ENVIRONMENT}.
-            Check the Jenkins Console Output.
-            """
-        }
-
-        aborted {
-            echo """
-            ABORTED: Production deployment was cancelled or approval timed out.
-            """
-        }
-
-        always {
-            cleanWs()
+            echo 'Munchly Infrastructure Pipeline failed. Check the stage logs.'
         }
     }
 }
