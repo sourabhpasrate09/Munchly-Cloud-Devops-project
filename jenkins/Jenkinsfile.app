@@ -38,7 +38,7 @@ pipeline {
             }
         }
 
-        // Stage 2: Check tools
+        // Stage 2: Check required tools
         stage('Check Tools') {
             steps {
                 sh '''
@@ -46,6 +46,7 @@ pipeline {
                     docker version
                     aws --version
                     kubectl version --client
+                    helm version
                 '''
             }
         }
@@ -182,7 +183,85 @@ pipeline {
             }
         }
 
-        // Stage 7: Deploy backend to EKS
+        // Stage 7: Install or upgrade AWS Load Balancer Controller
+        stage('Install AWS Load Balancer Controller') {
+            when {
+                expression {
+                    params.DEPLOY_TARGET == 'backend' ||
+                    params.DEPLOY_TARGET == 'all'
+                }
+            }
+
+            steps {
+                withAWS(
+                    credentials: "${AWS_CREDENTIALS_ID}",
+                    region: "${AWS_REGION}"
+                ) {
+                    sh '''
+                        set -e
+
+                        echo "Checking EKS cluster..."
+
+                        aws eks describe-cluster \
+                          --name "$EKS_CLUSTER_NAME" \
+                          --region "$AWS_REGION" \
+                          --query "cluster.status" \
+                          --output text
+
+                        echo "Updating kubeconfig..."
+
+                        aws eks update-kubeconfig \
+                          --name "$EKS_CLUSTER_NAME" \
+                          --region "$AWS_REGION"
+
+                        echo "Getting VPC ID..."
+
+                        VPC_ID=$(aws eks describe-cluster \
+                          --name "$EKS_CLUSTER_NAME" \
+                          --region "$AWS_REGION" \
+                          --query "cluster.resourcesVpcConfig.vpcId" \
+                          --output text)
+
+                        echo "VPC ID: $VPC_ID"
+
+                        echo "Adding AWS Helm repository..."
+
+                        helm repo add eks https://aws.github.io/eks-charts \
+                          --force-update
+
+                        helm repo update eks
+
+                        echo "Installing or upgrading AWS Load Balancer Controller..."
+
+                        helm upgrade --install aws-load-balancer-controller \
+                          eks/aws-load-balancer-controller \
+                          --namespace kube-system \
+                          --set clusterName="$EKS_CLUSTER_NAME" \
+                          --set serviceAccount.create=true \
+                          --set serviceAccount.name=aws-load-balancer-controller \
+                          --set-string 'serviceAccount.annotations.eks\.amazonaws\.com/role-arn=arn:aws:iam::638175140656:role/AmazonEKSLoadBalancerControllerRole' \
+                          --set region="$AWS_REGION" \
+                          --set vpcId="$VPC_ID" \
+                          --wait \
+                          --timeout 10m
+                        echo "Verifying AWS Load Balancer Controller..."
+
+                        kubectl rollout status \
+                          deployment/aws-load-balancer-controller \
+                          -n kube-system \
+                          --timeout=300s
+
+                        kubectl get pods \
+                          -n kube-system \
+                          -l app.kubernetes.io/name=aws-load-balancer-controller
+
+                        echo "AWS Load Balancer Controller is ready."
+                    '''
+                }
+            }
+        }
+
+        // Stage 8: Deploy backend to EKS
         stage('Deploy Backend to EKS') {
             when {
                 expression {
@@ -235,16 +314,7 @@ pipeline {
                             kubectl get secret munchly-secrets \
                               -n "$K8S_NAMESPACE"
 
-                            echo "Applying deployments..."
-
-                            kubectl apply -f kubernetes/03-user-deployment.yaml -n "$K8S_NAMESPACE"
-                            kubectl apply -f kubernetes/05-restaurant-deployment.yaml -n "$K8S_NAMESPACE"
-                            kubectl apply -f kubernetes/07-order-sevice-deployment.yaml -n "$K8S_NAMESPACE"
-                            kubectl apply -f kubernetes/09-payment-deployment.yaml -n "$K8S_NAMESPACE"
-                            kubectl apply -f kubernetes/11-delivery-deployment.yaml -n "$K8S_NAMESPACE"
-                            kubectl apply -f kubernetes/13-gateway-deployment.yaml -n "$K8S_NAMESPACE"
-
-                            echo "Applying services..."
+                            echo "Applying Kubernetes Services..."
 
                             kubectl apply -f kubernetes/04-user-service.yaml -n "$K8S_NAMESPACE"
                             kubectl apply -f kubernetes/06-restaurant-service.yaml -n "$K8S_NAMESPACE"
@@ -253,10 +323,14 @@ pipeline {
                             kubectl apply -f kubernetes/12-delivery-service.yaml -n "$K8S_NAMESPACE"
                             kubectl apply -f kubernetes/14-gateway-service.yaml -n "$K8S_NAMESPACE"
 
-                            echo "Applying Ingress and HPA..."
+                            echo "Applying Kubernetes Deployments..."
 
-                            kubectl apply -f kubernetes/15-ingress.yaml -n "$K8S_NAMESPACE"
-                            kubectl apply -f kubernetes/16-hpa.yaml -n "$K8S_NAMESPACE"
+                            kubectl apply -f kubernetes/03-user-deployment.yaml -n "$K8S_NAMESPACE"
+                            kubectl apply -f kubernetes/05-restaurant-deployment.yaml -n "$K8S_NAMESPACE"
+                            kubectl apply -f kubernetes/07-order-sevice-deployment.yaml -n "$K8S_NAMESPACE"
+                            kubectl apply -f kubernetes/09-payment-deployment.yaml -n "$K8S_NAMESPACE"
+                            kubectl apply -f kubernetes/11-delivery-deployment.yaml -n "$K8S_NAMESPACE"
+                            kubectl apply -f kubernetes/13-gateway-deployment.yaml -n "$K8S_NAMESPACE"
 
                             echo "Waiting for deployments..."
 
@@ -267,16 +341,29 @@ pipeline {
                             kubectl rollout status deployment/munchly-delivery-service -n "$K8S_NAMESPACE" --timeout=300s
                             kubectl rollout status deployment/munchly-api-gateway -n "$K8S_NAMESPACE" --timeout=300s
 
+                            echo "Applying Ingress..."
+
+                            kubectl apply -f kubernetes/15-ingress.yaml \
+                              -n "$K8S_NAMESPACE"
+
+                            echo "Applying HPA..."
+
+                            kubectl apply -f kubernetes/16-hpa.yaml \
+                              -n "$K8S_NAMESPACE"
+
                             echo "Final Kubernetes status:"
 
-                            kubectl get deployments,pods,services -n "$K8S_NAMESPACE"
+                            kubectl get deployments,pods,services,ingress,hpa \
+                              -n "$K8S_NAMESPACE"
+
+                            echo "Backend deployment completed."
                         '''
                     }
                 }
             }
         }
 
-        // Stage 8: Deploy frontend
+        // Stage 9: Deploy frontend
         stage('Deploy Frontend') {
             when {
                 expression {
