@@ -150,11 +150,6 @@ variable "rds_backup_retention_period" {
   type        = number
 }
 
-variable "rds_skip_final_snapshot" {
-  description = "Whether to skip the final snapshot when deleting the database"
-  type        = bool
-}
-
 variable "rds_backup_window" {
   description = "Preferred daily backup window"
   type        = string

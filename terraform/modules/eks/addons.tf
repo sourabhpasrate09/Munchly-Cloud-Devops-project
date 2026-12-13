@@ -46,7 +46,7 @@ resource "aws_eks_pod_identity_association" "cloudwatch" {
   cluster_name    = aws_eks_cluster.main.name
   namespace       = "amazon-cloudwatch"
   service_account = "cloudwatch-agent"
-  role_arn       = var.cloudwatch_observability_role_arn
+  role_arn        = var.cloudwatch_observability_role_arn
 
   depends_on = [
     aws_eks_addon.this["eks-pod-identity-agent"],
@@ -64,7 +64,7 @@ resource "aws_eks_pod_identity_association" "ebs_csi" {
   cluster_name    = aws_eks_cluster.main.name
   namespace       = "kube-system"
   service_account = "ebs-csi-controller-sa"
-  role_arn       = var.ebs_csi_role_arn
+  role_arn        = var.ebs_csi_role_arn
 
   depends_on = [
     aws_eks_addon.this["eks-pod-identity-agent"]

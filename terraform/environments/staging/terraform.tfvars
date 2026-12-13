@@ -72,12 +72,11 @@ rds_storage_encrypted = true
 rds_master_username = "MunchlyAdmin"
 
 # Cost-conscious staging settings
-rds_multi_az            = false
-rds_deletion_protection  = false
+rds_multi_az                = false
+rds_deletion_protection     = false
 rds_backup_retention_period = 3
-rds_skip_final_snapshot = true
 
-rds_backup_window     = "03:00-04:00"
+rds_backup_window      = "03:00-04:00"
 rds_maintenance_window = "sun:04:00-sun:05:00"
 
 

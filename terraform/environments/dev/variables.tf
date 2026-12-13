@@ -152,12 +152,6 @@ variable "rds_master_username" {
   default     = "munchlyadmin"
 }
 
-variable "rds_skip_final_snapshot" {
-  description = "Skip final snapshot when deleting the database"
-  type        = bool
-  default     = true
-}
-
 variable "rds_backup_window" {
   description = "Preferred backup window"
   type        = string

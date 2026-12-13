@@ -72,7 +72,7 @@ resource "aws_db_instance" "main" {
   backup_retention_period = var.backup_retention_period
   backup_window           = var.backup_window
 
-# Do not create a final snapshot when Terraform destroys RDS
+  # Do not create a final snapshot when Terraform destroys RDS
   skip_final_snapshot = true
 
   #maintenance Configuration

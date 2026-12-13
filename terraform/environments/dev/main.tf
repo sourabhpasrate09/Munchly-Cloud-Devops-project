@@ -103,7 +103,6 @@ module "rds" {
   multi_az                = var.rds_multi_az
   deletion_protection     = var.rds_deletion_protection
   backup_retention_period = var.rds_backup_retention_period
-  skip_final_snapshot     = var.rds_skip_final_snapshot
   backup_window           = var.rds_backup_window
   maintenance_window      = var.rds_maintenance_window
 
