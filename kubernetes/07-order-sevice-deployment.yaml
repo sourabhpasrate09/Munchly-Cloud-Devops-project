@@ -15,7 +15,8 @@ spec:
     spec:
       containers:
         - name: order-service
-          image: munchly/order:latest
+          image: 638175140656.dkr.ecr.ap-south-1.amazonaws.com/munchly-prod-order-service:latest
+          imagePullPolicy: Always
           ports:
             - containerPort: 8083
           env:

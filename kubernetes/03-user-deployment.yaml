@@ -15,7 +15,8 @@ spec:
     spec:
       containers:
         - name: user-service
-          image: munchly/user:latest
+          image: 638175140656.dkr.ecr.ap-south-1.amazonaws.com/munchly-prod-user-service:latest
+          imagePullPolicy: Always
           ports:
             - containerPort: 8081
           env:

@@ -15,7 +15,8 @@ spec:
     spec:
       containers:
         - name: restaurant-service
-          image: munchly/restaurant:latest
+          image: 638175140656.dkr.ecr.ap-south-1.amazonaws.com/munchly-prod-restaurant-service:latest
+          imagePullPolicy: Always
           ports:
             - containerPort: 8082
           env:

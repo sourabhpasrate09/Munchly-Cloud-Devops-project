@@ -15,7 +15,8 @@ spec:
     spec:
       containers:
         - name: api-gateway
-          image: munchly/api-gateway:latest
+          image: 638175140656.dkr.ecr.ap-south-1.amazonaws.com/munchly-prod-api-gateway:latest
+          imagePullPolicy: Always
           ports:
             - containerPort: 8080
           env:
