@@ -80,7 +80,6 @@ pipeline {
                                       -destroy \
                                       -input=false \
                                       -var-file=terraform.tfvars \
-                                      -var="rds_skip_final_snapshot=true" \
                                       -out=tfplan.binary
                                 '''
                             } else {
