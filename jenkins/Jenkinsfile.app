@@ -1,4 +1,3 @@
-
 pipeline {
     agent any
 
@@ -19,12 +18,9 @@ pipeline {
     environment {
         AWS_REGION = 'ap-south-1'
         AWS_CREDENTIALS_ID = 'munchly-aws-prod'
-
         EKS_CLUSTER_NAME = 'munchly-prod-eks'
         K8S_NAMESPACE = 'munchly'
-
         IMAGE_TAG = 'latest'
-
         FRONTEND_BUCKET = 'munchly-prod-frontend-devops-09081998'
     }
 
@@ -61,32 +57,25 @@ pipeline {
             }
 
             steps {
-                script {
-                    def services = [
-                        'api-gateway',
-                        'user-service',
-                        'restaurant-service',
-                        'order-service',
-                        'payment-service',
-                        'delivery-service'
-                    ]
+                sh '''
+                    set -e
 
-                    for (service in services) {
-                        echo "Testing ${service}"
+                    for service in api-gateway user-service restaurant-service order-service payment-service delivery-service; do
+                        echo "Testing $service"
 
-                        sh """
-                            docker run --rm \
-                              -v "\$WORKSPACE/backend/${service}:/workspace" \
-                              -w /workspace \
-                              maven:3.9-eclipse-temurin-17 \
-                              mvn -B test
-                        """
-                    }
-                }
+                        docker run --rm \
+                          --user "$(id -u):$(id -g)" \
+                          -e HOME=/tmp \
+                          -v jenkins_ci_home:/var/jenkins_home \
+                          -w "$WORKSPACE/backend/$service" \
+                          maven:3.9-eclipse-temurin-17 \
+                          mvn -B -Dmaven.repo.local=/tmp/.m2 test
+                    done
+                '''
             }
         }
 
-        // Stage 4: Build and push images to ECR
+        // Stage 4: Build and push backend images to ECR
         stage('Build and Push to ECR') {
             when {
                 expression {
@@ -137,7 +126,8 @@ pipeline {
             }
         }
 
-        // Stage 5: Build frontend
+        // Stage 5: Build frontend static files using Node
+        // Node is only a temporary build environment, not a deployed container.
         stage('Build Frontend') {
             when {
                 expression {
@@ -150,11 +140,18 @@ pipeline {
                 sh '''
                     set -e
 
+                    echo "Building frontend with a temporary Node container..."
+
                     docker run --rm \
-                      -v "$WORKSPACE/frontend:/app" \
-                      -w /app \
+                      --user "$(id -u):$(id -g)" \
+                      -e HOME=/tmp \
+                      -v jenkins_ci_home:/var/jenkins_home \
+                      -w "$WORKSPACE/frontend" \
                       node:22-bookworm-slim \
                       sh -c '
+                        set -e
+                        export npm_config_cache=/tmp/.npm
+
                         if [ -f package-lock.json ]; then
                             npm ci
                         else
@@ -166,7 +163,7 @@ pipeline {
 
                     test -d frontend/dist
 
-                    echo "Frontend build successful."
+                    echo "Frontend build successful. Output: frontend/dist"
                 '''
             }
         }
@@ -214,8 +211,6 @@ pipeline {
                           --name "$EKS_CLUSTER_NAME" \
                           --region "$AWS_REGION"
 
-                        echo "Getting VPC ID..."
-
                         VPC_ID=$(aws eks describe-cluster \
                           --name "$EKS_CLUSTER_NAME" \
                           --region "$AWS_REGION" \
@@ -244,6 +239,7 @@ pipeline {
                           --set vpcId="$VPC_ID" \
                           --wait \
                           --timeout 10m
+
                         echo "Verifying AWS Load Balancer Controller..."
 
                         kubectl rollout status \
@@ -363,7 +359,7 @@ pipeline {
             }
         }
 
-        // Stage 9: Deploy frontend
+        // Stage 9: Deploy frontend static files to S3 and invalidate CloudFront
         stage('Deploy Frontend') {
             when {
                 expression {
@@ -385,7 +381,12 @@ pipeline {
                             exit 1
                         fi
 
-                        echo "Uploading frontend to S3..."
+                        if [ ! -d frontend/dist ]; then
+                            echo "Frontend build output frontend/dist was not found."
+                            exit 1
+                        fi
+
+                        echo "Uploading static frontend files to S3..."
 
                         aws s3 sync frontend/dist/ \
                           "s3://$FRONTEND_BUCKET/" \
@@ -398,7 +399,7 @@ pipeline {
                           --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
                           --paths "/*"
 
-                        echo "Frontend deployment completed."
+                        echo "Static frontend deployment to S3 completed."
                     '''
                 }
             }
