@@ -208,6 +208,7 @@ pipeline {
             }
         }
 
+
         // Stage 8: Restart EBS CSI Controller after Apply
         stage('Restart EBS CSI Controller') {
             when {
@@ -241,24 +242,51 @@ pipeline {
 
                         echo "EBS CSI addon status: $ADDON_STATUS"
 
-                        if [ "$ADDON_STATUS" != "ACTIVE" ]; then
-                            echo "EBS CSI addon is not ACTIVE."
-                            echo "Skipping controller restart and failing stage."
+                        if [ "$ADDON_STATUS" = "ACTIVE" ]; then
+                            echo "EBS CSI addon is ACTIVE."
+                            echo "Skipping controller restart."
+
+                        elif [ "$ADDON_STATUS" = "CREATING" ]; then
+                            echo "Addon is CREATING. Waiting 5 minutes..."
+                            sleep 300
+
+                            ADDON_STATUS=$(aws eks describe-addon \
+                              --cluster-name "$EKS_CLUSTER_NAME" \
+                              --addon-name aws-ebs-csi-driver \
+                              --region "$AWS_REGION" \
+                              --query "addon.status" \
+                              --output text)
+
+                            echo "Addon status after 5 minutes: $ADDON_STATUS"
+
+                            if [ "$ADDON_STATUS" = "CREATING" ]; then
+                                echo "Addon is still CREATING."
+                                echo "Restarting EBS CSI controller..."
+
+                                kubectl rollout restart deployment/ebs-csi-controller \
+                                  -n kube-system
+
+                                echo "Waiting for controller rollout..."
+
+                                kubectl rollout status deployment/ebs-csi-controller \
+                                  -n kube-system \
+                                  --timeout=180s
+
+                                echo "EBS CSI controller restarted successfully."
+
+                            elif [ "$ADDON_STATUS" = "ACTIVE" ]; then
+                                echo "Addon became ACTIVE."
+                                echo "Skipping controller restart."
+
+                            else
+                                echo "Unexpected addon status: $ADDON_STATUS"
+                                exit 1
+                            fi
+
+                        else
+                            echo "Unexpected EBS CSI addon status: $ADDON_STATUS"
                             exit 1
                         fi
-
-                        echo "Restarting EBS CSI controller..."
-
-                        kubectl rollout restart deployment/ebs-csi-controller \
-                          -n kube-system
-
-                        echo "Waiting for EBS CSI controller rollout..."
-
-                        kubectl rollout status deployment/ebs-csi-controller \
-                          -n kube-system \
-                          --timeout=180s
-
-                        echo "EBS CSI controller restarted successfully."
                     '''
                 }
             }
