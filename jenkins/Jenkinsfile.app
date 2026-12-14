@@ -239,7 +239,7 @@ pipeline {
                           --set clusterName="$EKS_CLUSTER_NAME" \
                           --set serviceAccount.create=true \
                           --set serviceAccount.name=aws-load-balancer-controller \
-                          --set-string 'serviceAccount.annotations.eks\.amazonaws\.com/role-arn=arn:aws:iam::638175140656:role/AmazonEKSLoadBalancerControllerRole' \
+                          --set-string "serviceAccount.annotations.eks\\.amazonaws\\.com/role-arn=arn:aws:iam::638175140656:role/AmazonEKSLoadBalancerControllerRole" \
                           --set region="$AWS_REGION" \
                           --set vpcId="$VPC_ID" \
                           --wait \
